@@ -26,13 +26,14 @@
 
 - **Subagent default 可 (条件付き)**: read-only 探索は subagent 可。ただし bounded-scope の file Read で output を main が直接使う場合は main の parallel Read (1 response 複数 Read) を優先。subagent は (a) 中間 output が context を汚染する規模 (b) independent judgement が要る (c) summary 自体が成果物、のいずれかで使う。委譲成果物は現物 Read で裏取りしてから採用する
 - **Subagent 明示許可必須**: destructive / cross-repo write / settings 変更 / hook script 変更 / root または project-local の governance・instruction file への write。user の実装依頼による task-level authorization は project-local の product code・test・成果物文書に限る
+- 委譲前に、目的、読んでよい資料、書込先と禁止先、必要な正本、受入条件を渡します。親の全会話、output style、memoryが継承されるとは仮定しません。単独の同一会話内で役割を切り替えた評価は、独立したagentの検証と区別します。
 - 1タスク1サブエージェントで集中実行 (個別 subagent 内では task focused)
 - **並列実行は worktree で分離 (明示 authorize)**: 互いにファイル衝突しうる write 作業を複数並行で進める場合は `EnterWorktree` で worktree 隔離してよい。本項が project instruction として EnterWorktree の使用条件 (「user か CLAUDE.md/memory で明示言及された時のみ」) を満たす。read-only の並列 search/read は subagent fan-out で足り worktree 不要 — write 衝突がある時だけ使う
 - **共有 SSOT への melt-in 前に working tree を diff**: 複数セッション / 別 AI が同 repo を並走しうる。`instructions/`・`.claude/skills/`・`.claude/settings.json`・`CLAUDE.md`/`SOUL.md` 等の共有ファイルを編集する前に `git status` / `git diff` で並行セッションの未コミット編集を確認し、相手の変更の上書き・矛盾導入を避ける ([review against working tree] の延長)。drift が生じたら handoff の前提を疑い live 現物を正とする
 ### 読取量と引き継ぎ
 
 大容量の文脈を扱える環境と、それより小さい環境を区別して計画します。
-どちらでも、現在のモデルと実行ツールが示す残量、出力制限、読了状況、理解の劣化を確認してください。
+現在のモデルと実行ツールが実際に表示する残量や出力制限、読了状況、理解の劣化を確認してください。表示されない残量や内部token数を計測済みとは報告しません。
 固定の行数や使用率だけを理由に継続や分割を決めません。
 大容量環境でも、過大な出力や重要事項の想起漏れがあれば分割します。容量の小さい環境では、関連する最小単位を先に切り出します。
 分割する時は、資料の範囲を一覧化し、共通の契約と、分割をまたぐ依存関係を後から確認します。
@@ -53,13 +54,13 @@ User Minimal Workflow: user の能動的タスクは通常実行と `/session-di
 
 ## Self-Improvement Loop
 
-ユーザー修正は再利用可能性がある場合のみ memory/feedback\_\*.md に candidate として記録する。恒久 rule への昇格は (a) user が今後も適用すると明示した、または (b) 独立した複数 session で同型の修正が再発した、のいずれかを満たす場合に限る。単発の task 固有修正は当該成果物に閉じる。
+ユーザーの修正は、再利用可能で、今回許可された保存範囲に入る場合に限り、記憶の候補として記録します。恒久規則への昇格候補は、ユーザーが今後も適用すると明示した場合、または独立した複数セッションで同型の修正が再発した場合に絞ります。繰り返しの発生自体を、規則や書込範囲の変更承認とは扱いません。session-distillによる保存は、そのskillで定める採用判断後に行います。単発の作業固有の修正は、その成果物に閉じます。
 明示依頼がない限り、Workflow / skill / memory 改善は現在の product 成果物を直接改善する場合のみ実施する。改善が独立タスク化した時点で drop / later / implement now を user に提示する。
 
 ## Workflow Script Mechanics
 
-- Workflow の agent() は main-loop model 以上を保証する。Explore 等の軽量 agentType default への downgrade をさせない (model 指定は downgrade 検知時のみ。user 指示 2026-05-30 の intent 形)
-- agent に shared file を直接 Write させない — findings は return-only、write は orchestrator 単一 writer。直書きが必要な場合は basename 渡し + 全 write 後の reconciliation pass
+- 委譲先のモデルは、承認された能力条件を満たす設定にします。軽量agentの既定値による意図しない格下げを避け、指定値と実行記録を分けて確認します。実行記録が得られない場合は「未確認」とします。異なるモデルを名前だけで「main-loop以上」と判定せず、必要な能力条件を確認できない委譲は主担当で処理するか、判断が必要な点を戻します。
+- 共有の正本へ書き込む担当は主担当一人にします。委譲先は原則として指摘と成果案を返します。既に許可された直書きの例外を使う場合は、専用の出力pathと書込禁止先を明示し、終了後に主担当が現物と差分を照合します。専用pathであっても、統治・設定・hookなど別途明示許可が必要な対象の条件は変わりません。
 - 巨大 free-text を schema (StructuredOutput) で返させない。heavy workflow の並列起動はしない (逐次)
 - 「0 findings / all green」集計は agent transcript で裏取りしてから報告する
 - 長時間の外部タスクは polling watcher でなく、active runtime の background execution で包む (Claude Code = `run_in_background` Bash)。background execution が無い runtime では foreground 実行か明示的な task boundary を使う
@@ -77,7 +78,7 @@ User Minimal Workflow: user の能動的タスクは通常実行と `/session-di
 - **capture 面は memory だけではない。** user の恒久指示が project SSOT (`active/career/` 等) に落ちることは正しい (2026-07-24 実測: 遡及監査で拾った 9 件中 3 件が SSOT 側に既存)。「memory に無い = 取りこぼし」と即断しない
 - **月次保守の起動 = `monthly_runner.py`** (2026-07-31 導入 — それまでの「人が思い出す」前提を機械化)。検査 9 本 (capture_probe / structure_check / dead_reference_check / card_metadata_check / session_log_completeness / workspace_check / inbox_check / memory_dangling_path_check / research_index_drift) を一括実行し、owner 向け packet を `output/memory-monthly/YYYY-MM.md` に生成する (**≤20 件かつ読了 ≤5 分目安・繰越なし・drop は見送り log に明示**。繰越なしは検査由来項目の話 — **owner 明示の持ち込みは `output/memory-monthly/backlog.md`** に bullet 1 行 = 判断 1 件で置き、行が残る限り毎月載る。裁定したら行を消す)。成功 receipt を書き、起動忘れ・故障は `structure_check.py` の `monthly_run_overdue` (35 日) が検出する。launchd 常駐 (月初 09:00) は任意 — plist = 同 dir `com.memory-monthly.plist`、load は owner 承認後
 - 取りこぼしの遡及点検 = `capture_probe.py` (runner に統合済み。単独実行も可)。session ごとの hook は使わない (実測 0.12 件/session で誤候補の処理コストが上回る)。
-  手順 = `--out output/memory-capture-log/YYYY-MM.md` で未判定分を出力 → 全件を KEEP/DUP/DROP に分類 → KEEP を記憶化 → `--commit-ledger` で処理済みに記録 (次回は再提示されない)。
+  手順は、`--out output/memory-capture-log/YYYY-MM.md`で候補を出し、許可された資料で各候補をKEEP/DUP/DROPに判定します。KEEPは許可された保存を終えてから、該当行を「- [x]、候補key、session、KEEP」の順（keyとsessionはbacktickで囲む）の形式にします。DUP/DROPも同じ形式で判定語を付けます。未判定行は`[ ]`のまま残し、`--commit-ledger output/memory-capture-log/YYYY-MM.md`で明示した判定済み行だけを記録します。
   **判定は「重要か」でなく「user が明示したか」で行う** — 取りこぼした本人が重要度を判断すると自分の見落としに同意する方向へ偏るため。根拠は逐語に置く。
   precision は約 20%・高 recall 設計。DUP 照合先は memory と **project SSOT の両方**
 - `.claude/scripts/workspace_check.py` も同じ月次の回 (runner 経由)。置き場所の規約 (CLAUDE.md §Workspace Map) からの逸脱を報告する。**block しない** — 候補を出すだけで、archive するか残すかの判断は人が行う
