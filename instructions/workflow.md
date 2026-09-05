@@ -2,12 +2,14 @@
 
 ## Plan Node Default
 
-- Root Non-Negotiables の非自明 trigger が発火したら plan mode で開始する (閾値の定義は root 側が正本)
-- 問題発生時は即座に停止して再計画 (plan-rejection loop の場合は type 5 の手順を優先)。無理に押し進めない
-- 3+ session にまたがる wave は、全体計画 → critical-review → user 承認を実装前に先行させる
-- 「網羅的」「全部」型の依頼は、対話可能かつ軸選択が成果物を実質的に変える場合のみ、全軸 list を提示して user に選択させる。非対話実行または scope が事前定義されている場合は全軸を処理し、優先順位と除外理由を成果物に記録する
-- Plan 本文: 禁止条項と例外条項は同 section 末尾に co-locate する。外部前提 (push / PR / CI / API / user 手動操作) には fallback clause を併記し、P0 で前提を実コマンド確認する (git remote -v 等)
-- Plan が round ごとに新規 cross-cutting 要件で却下されるのは mis-scope の signal — 修正を続けず Doom Loop type 5 へ
+非自明な作業では、目的、対象、依存先、前提、検証、停止条件を計画に示してください。
+既存のMarkdown計画か、実行ツールの計画機能を使います。同じ判断を二重に承認させません。
+複数セッションにまたがるまとまった実装は、全体計画を批判的に確認し、必要な方針承認を先に得ます。
+既に承認された詳細作業は、その範囲で進めます。新しい方針や範囲が必要になった時だけ確認します。
+「全部」「網羅的」という依頼で、選ぶ軸によって成果物が変わり、対話できる場合だけ選択を求めます。
+範囲が事前指定されている場合や非対話実行では全範囲を扱い、除外理由を成果物へ記録します。
+禁止条項と例外は同じ節に置きます。外部承認、接続、CIなどの前提は現物で確認し、使えない場合の扱いも示します。
+計画が異なる横断要件で繰り返し却下される場合は、Doom Loop Detectionに従い、要件を一括して確認します。
 
 ## Critical Audit Before Execution
 
@@ -27,23 +29,25 @@
 - 1タスク1サブエージェントで集中実行 (個別 subagent 内では task focused)
 - **並列実行は worktree で分離 (明示 authorize)**: 互いにファイル衝突しうる write 作業を複数並行で進める場合は `EnterWorktree` で worktree 隔離してよい。本項が project instruction として EnterWorktree の使用条件 (「user か CLAUDE.md/memory で明示言及された時のみ」) を満たす。read-only の並列 search/read は subagent fan-out で足り worktree 不要 — write 衝突がある時だけ使う
 - **共有 SSOT への melt-in 前に working tree を diff**: 複数セッション / 別 AI が同 repo を並走しうる。`instructions/`・`.claude/skills/`・`.claude/settings.json`・`CLAUDE.md`/`SOUL.md` 等の共有ファイルを編集する前に `git status` / `git diff` で並行セッションの未コミット編集を確認し、相手の変更の上書き・矛盾導入を避ける ([review against working tree] の延長)。drift が生じたら handoff の前提を疑い live 現物を正とする
-- **Handoff 閾値 (model capability tier-aware)**:
+### 読取量と引き継ぎ
 
-  | Tier | Context window 目安 | Soft review (再検討) | Hard boundary (handoff) |
-  |---|---|---|---|
-  | **Large-context** | ≥ 1M tokens | 70% 到達 or 品質劣化の兆候 | 85% |
-  | **Standard** | < 1M tokens | 65% 到達 or 品質劣化の兆候 | 80% |
-
-  - 現用 model の context window を参照し、該当 tier を採用 (model 名は書かない — 世代交代で陳腐化する。tier 構造だけ維持し数値は都度更新)
-  - tool call 数は補助 signal に留める (tool output size で大きく変動する)。優先するのは context 使用率・output 量・task 境界・recall 品質
-  - soft review 到達 = 即 handoff ではなく、現タスク完結性と次 task 独立性で判断。hard boundary は超えない
-  - **Handoff 内容規律**: (1) 作成前に git status / git diff HEAD で「HEAD と working tree のどちらを記述しているか」を明示し、判定証拠は現 tree を rebuild してから取得する。(2) volatile な HEAD hash を pin しない — hash-relational (「branch X は origin/main に rebase 済、N commit FF-mergeable」) で書くか、hash は historical と宣言する。
+大容量の文脈を扱える環境と、それより小さい環境を区別して計画します。
+どちらでも、現在のモデルと実行ツールが示す残量、出力制限、読了状況、理解の劣化を確認してください。
+固定の行数や使用率だけを理由に継続や分割を決めません。
+大容量環境でも、過大な出力や重要事項の想起漏れがあれば分割します。容量の小さい環境では、関連する最小単位を先に切り出します。
+分割する時は、資料の範囲を一覧化し、共通の契約と、分割をまたぐ依存関係を後から確認します。
+引き継ぎには、実際の作業状態、変更ファイル、検証結果、未解決事項、次の入口条件を残します。
+作成前にgit statusと差分を確認し、HEADと未確定の作業状態を混同しません。
+判定の証拠は、対象の作業状態で検査し直して取得します。
+変動するHEADのhashだけへ依存せず、branchの関係と確認時点を記録します。過去時点のhashは履歴として明示できます。
 
 ## Active Recall
 
 harness が surface する recalled memory + MEMORY.md index (Technical/Tooling は MEMORY-technical.md) を起点にし、非自明タスクでは関連 memory 本文まで確認する (trivial タスクは index 判断のみで可)。外部知識の常設層は `active/research-compounder/` — 調査の起動は `docs/research-playbook.md`。Obsidian wiki は凍結され query routing は失効した。routine の grep 先にしない (過去経緯の調査で必要な場合の条件は `instructions/wiki.md`)。
 
-現在の明示的 user 入力と live file は recalled memory より優先する。memory と現物が矛盾したら live source を採用し、黙って統合せず memory 訂正候補として扱う。
+現在の明示的な依頼と実物を確認し、記憶だけで現在の状態を断定しません。
+実物は実装の状態を示すもので、承認済みの方針を更新した証拠とは限りません。
+記憶と実物が食い違う場合は、事実の訂正と方針の変更を分け、承認元を確認して現在の案内を直します。
 
 User Minimal Workflow: user の能動的タスクは通常実行と `/session-distill` の 2 つだけ — gate check・memory 判定・recall 強化は Claude 側で担う。
 
@@ -66,9 +70,9 @@ User Minimal Workflow: user の能動的タスクは通常実行と `/session-di
 - **stale は無効ではない。** 90 日超を機械で一括失効させない。記憶を引用・適用した際に現況と噛み合わなければ、**その場で更新するか失効記法を付ける** (on-touch)。全件棚卸しは症状が出るまで行わない
 - **失効の表現は 2 通り。** 記憶全体が別の記憶に置き換わった = frontmatter に `superseded_by: <slug>`。記憶の一部だけが失効した = 本文に blockquote で `> **失効 (日付)**: 何が失効したか` + **残る有効な内容を同じ blockquote 内に明記**する。後者を書かないと lint が FAIL する
 - 検査は `.claude/scripts/memory/structure_check.py`
-- **memory file を編集したら frontmatter を HEAD と byte 比較する** — harness の memory writer が編集のたびに YAML を正規化し、`modified` と (field 不在なら) 編集 session の ID を `originSessionId` に注入する (= 偽出自。2026-06-07 / 2026-07-31 / 2026-08-01 実測)。偽 originSessionId は除去する。詳細 = `feedback_workflow_agent_file_writes`
+- memoryを編集したら、frontmatterを変更前と比較します。根拠のないoriginSessionIdや出所を追加しません。modifiedの更新自体は現在の標準機能でも行われるため、更新されたという理由だけで偽造とは判定しません。既存の正当な出所と過去の検証記録は保全し、誤りが確認された欄だけを訂正します。
 - **`last_validated` は非推奨** (2026-07-24 user 裁定)。鮮度は commit 日付で見るため二重の目印を持たない。新規の記憶には書かず、既存の記憶に触った際に併せて削除する。一括削除はしない (全件の commit 日付が同日で潰れ、鮮度 signal 自体が壊れるため)
-- **`description` は harness の想起照合面**。日本語を必ず含め、英語の技術語には平易な日本語の言い換えを併記する。実測 (2026-07-24、帰属訂正 2026-07-31): 純日本語の問いでの 30pt 劣化は**語彙一致 (grep) 経路**のもので、agent が索引を読んで意味で選ぶ経路は併記前から top-1 95.8% と頑健だった。併記の実益は語彙一致経路の底上げ (A/B 実測 0%→81.2%、記録 = `output/memory-uplift-2026-07/JA-PILOT-RESULT.md`)。日本語を含まない description は lint が block する
+- descriptionには日本語で要点と適用条件を含めます。技術語には平易な説明を添え、索引と現在の本文をそろえます。過去の語彙一致と意味による検索の実験は、その条件を保った記録として参照し、全ての実行ツールの内部機構や性能の保証には使いません。検査は既存のstructure_check.pyを使います。
 - 凍結・archive 済 project を参照する記憶の検出 = 同 dir の `dead_reference_check.py`。**検出は失効を意味しない** — 「archive 済で現 path はこちら」と注記済なら正しい状態
 - **capture 面は memory だけではない。** user の恒久指示が project SSOT (`active/career/` 等) に落ちることは正しい (2026-07-24 実測: 遡及監査で拾った 9 件中 3 件が SSOT 側に既存)。「memory に無い = 取りこぼし」と即断しない
 - **月次保守の起動 = `monthly_runner.py`** (2026-07-31 導入 — それまでの「人が思い出す」前提を機械化)。検査 9 本 (capture_probe / structure_check / dead_reference_check / card_metadata_check / session_log_completeness / workspace_check / inbox_check / memory_dangling_path_check / research_index_drift) を一括実行し、owner 向け packet を `output/memory-monthly/YYYY-MM.md` に生成する (**≤20 件かつ読了 ≤5 分目安・繰越なし・drop は見送り log に明示**。繰越なしは検査由来項目の話 — **owner 明示の持ち込みは `output/memory-monthly/backlog.md`** に bullet 1 行 = 判断 1 件で置き、行が残る限り毎月載る。裁定したら行を消す)。成功 receipt を書き、起動忘れ・故障は `structure_check.py` の `monthly_run_overdue` (35 日) が検出する。launchd 常駐 (月初 09:00) は任意 — plist = 同 dir `com.memory-monthly.plist`、load は owner 承認後
@@ -93,13 +97,13 @@ User Minimal Workflow: user の能動的タスクは通常実行と `/session-di
 
 ## Governance Commit Cadence
 
-- CLAUDE.md / SOUL.md / instructions/ を編集した session は、終了前に**当該 session が変更した path だけ**を stage し、`git diff --cached` で確認して commit する (governance drift 防止)。変更 ownership を分離できない、または user が commit 禁止を指示した場合は commit せず、未 commit path と理由を報告する
+- 承認された統治ファイルの変更では、本節の既存の委任に基づき、そのセッションの変更pathまたはhunkだけをstageし、git diff --cachedを確認してローカルcommitします。分析依頼だけでは実施しません。他の変更と分離できない、または所有者がcommitを禁止した場合は実施せず、未commitのpathと理由を報告します。pushや公開は別の承認に従います。
 
 ## Generator-Evaluator Separation
 
 - 非自明な変更は、生成と評価を別の思考フレームで実行する
 - `/critical-review` は回数ではなく論点収束で停止判断する。同一 target / artifact で 3 round 以上続く場合は、Converged / Continue / Pendulum / Controlled Accretion のいずれかを明示して user に次の判断を返す
-- explicit な loop continuation mode (SOUL.md §Loop Continuation Mode) 中は、3 round 到達時の user 返しを angle pivot + convergence note の記録に置換する
+- 明示された長時間の自律継続中は、この文書の「長時間の自律継続」に従います。収束状態は記録しますが、未委任の判断を自動承認する理由にはしません。
 
 ## Context 手段の使い分け (判断基準のみ — 機能解説は harness が知っている)
 
@@ -116,3 +120,13 @@ User Minimal Workflow: user の能動的タスクは通常実行と `/session-di
 3. Error whack-a-mole — 1つ修正すると別の同ファイルエラーが発生
 4. Scope creep spiral — 各修正が「あと1つだけ」の追加変更を要求
 5. Plan-rejection loop — ExitPlanMode 却下が 2 回連続し、却下理由が毎回別の新規 cross-cutting 要件である場合。plan の修正を続けず、横断要件を一括収集 (全軸 checklist 提示 → user 確定) して SSOT に 1 回で反映し、kickoff plan は最小に戻す
+
+## 長時間の自律継続
+
+長時間の自律継続を明示された場合だけ適用します。「続けて」だけでは開始しません。
+開始時に、対象、許可された操作、終了条件、実行環境で使える継続手段を確認します。
+同じ成果物への同じ批判は繰り返しません。新しい判断材料が出ない場合は、未確認の領域、別の関係者、反対の前提、別の抽象度へ観点を変えます。
+重要な外部事実に依存する場合は、観点を変える前に一次情報を再確認します。前提の誤りの修正を優先します。
+計画・検証・機密・作業範囲・承認の条件は、継続中も有効です。
+所有者の停止指示に従います。実行環境が継続を支えられない場合や許可範囲を使い切った場合は、その制約と引き継ぎ先を示します。
+実際に起動していない継続処理を、背景で動いているとは報告しません。
