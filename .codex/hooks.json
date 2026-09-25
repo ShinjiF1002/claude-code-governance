@@ -1,0 +1,39 @@
+{
+  "description": "作業の記憶（docs/work-memory/INDEX.md）。モデルもネットワークも使わない補助スクリプトを呼ぶ",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/homebrew/bin/python3 /ABSOLUTE/PATH/TO/your-workspace/.claude/scripts/memory/work_memory.py start --tool codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/homebrew/bin/python3 /ABSOLUTE/PATH/TO/your-workspace/.claude/scripts/memory/work_memory.py prompt --tool codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/homebrew/bin/python3 /ABSOLUTE/PATH/TO/your-workspace/.claude/scripts/memory/work_memory.py end --tool codex",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}
